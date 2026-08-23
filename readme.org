@@ -1,0 +1,146 @@
+* flakelight-mitchty
+
+This is here for myself to have "mitchty" specific stuff isolated into its own thing.
+
+That mostly just means git hook setup for now.
+
+** Options
+
+*** ~gitHooks.enable~
+
+Enabled by default cause I can sometimes forget to format my commits using
+convco and not run nix flake check -L when I should.
+
+*** ~gitHooks.hooks~
+
+The ~hooks~ attrset passed to git-hooks ~lib.${system}.run~.
+
+Defaults to a ~convco~ commit-msg hook for conventional commit enforcement plus a
+~nix flake check -L~ pre-push hook so at least check is ran successfullyat push
+time. Override entirely to replace the defaults, or via ~lib.mkMerge~/module
+merging to add more hooks on top. TODO: example of that in future? future mitch
+problem "as is tradition"
+
+*** ~nixFormatting.enable~
+
+Enabled by default and sets ~treefmtConfig.programs.{nixfmt,deadnix,statix}.enable
+= true~, so every flakelight module I write shares the same nix
+formatting/linting setup.
+
+Since ~treefmtConfig~ is an option declared by ~flakelight-treefmt~, not this
+module, this quietly nops if a downstream consumer imports only
+this module without importing ~flakelight-treefmt.flakelightModules.default~.
+
+*** ~nixFormatting.excludes~
+
+Exclude patterns merged into ~treefmtConfig.settings.global.excludes~ when
+~nixFormatting.enable~ is true.
+
+Defaults to ~*/flake.lock~.
+
+Extend via ~lib.mkAfter~ from your own module/flake to add more excludes alongside these.
+
+** Flake Example
+
+You can call this flake directly if the defaults make sense to you too, or not I
+dunno dude you do you.
+
+#+begin_src nix
+{
+  outputs = { flakelight-mitchty, ... }: flakelight-mitchty ./. { };
+  inputs.flakelight-mitchty.url = "github:mitchty/flakelight-mitchty";
+}
+#+end_src
+
+Alternatively, add this flakelight module to an existing flakelight flake,
+same as you'd add ~flakelight-treefmt~:
+
+#+begin_src nix
+{
+  outputs = { flakelight, flakelight-mitchty, ... }: flakelight ./. {
+    imports = [ flakelight-mitchty.flakelightModules.default ];
+  };
+  inputs = {
+    flakelight.url = "github:nix-community/flakelight";
+    flakelight-mitchty.url = "github:mitchty/flakelight-mitchty";
+  };
+}
+#+end_src
+
+Note you can always test updates to this flake against a local clone/checkout:
+
+#+begin_src sh
+nix build --override-input flakelight-mitchty path:/absolute/path/to/flakelight-mitchty --no-write-lock-file
+#+end_src
+
+** Extending treefmt downstream
+
+~nixFormatting~ only sets ~treefmtConfig.programs.{nixfmt,deadnix,statix}~ and sets
+up ~*/flake.lock~ as its only exclude. Its all setup so that module merging works
+by default in downstereams.
+
+#+begin_src nix
+{
+  outputs =
+    { flakelight, flakelight-mitchty, flakelight-treefmt, ... }:
+    flakelight ./. (
+      { lib, ... }:
+      {
+        imports = [
+          flakelight-treefmt.flakelightModules.default
+          flakelight-mitchty.flakelightModules.default
+        ];
+
+        # Just use lib.mkAfter to compose more stuff into excludes from treefmt
+        nixFormatting.excludes = lib.mkAfter [ "*/vendor/**" ];
+
+        # This all still works as you'd expect
+        treefmtConfig.programs.prettier.enable = true;
+      }
+    );
+  inputs = {
+    flakelight.url = "github:nix-community/flakelight";
+    flakelight-treefmt.url = "github:m15a/flakelight-treefmt";
+    flakelight-mitchty.url = "github:mitchty/flakelight-mitchty";
+  };
+}
+#+end_src
+
+For downstream consumers you can skip the ~flakelight-treefmt~ import and input above.
+
+Just import that module like ~flakelight-rust~ and extend its own ~nixFormatting~
+and/or ~treefmtConfig~ the same way in your own flake using that module.
+
+** Example projects
+
+~examples/basic~ is a minimal flakelight flake importing just this module, so
+that CI has something to run ~nix flake check~ against in case anything upstream breaks.
+
+~examples/with-treefmt~ additionally imports ~flakelight-treefmt~, showing
+~nixFormatting~ actually composing into ~treefmtConfig~ instead of no-opping.
+
+*** CI/Testing
+
+Stole this from the rust repo, need to get another repo for common crap like this too...
+
+TODO: future mitch fix ^^^ and stop being a lazy chonk.
+
+~scripts/test-examples.sh~ runs ~nix flake check -L~ against every
+~examples/*/flake.nix~, always overriding their ~flakelight-mitchty~ input to
+this checkout (~path:$root~) and never writing a ~flake.lock~, so it exercises
+in-progress changes without leaving anything to commit or clean up.
+
+#+begin_src sh
+scripts/test-examples.sh                # test everything against this checkout
+scripts/test-examples.sh basic          # just test one example
+scripts/test-examples.sh --latest       # test everything against latest upstream inputs
+#+end_src
+
+This needs network access (fetching flake inputs), so it can't live in
+~checks~, which build sandboxed. It's wired up as an app instead:
+
+#+begin_src sh
+nix run .#check-examples                    # test everything against this checkout
+nix run .#check-examples -- basic           # just test one example
+nix run .#check-examples -- --latest        # test everything against latest upstream inputs
+#+end_src
