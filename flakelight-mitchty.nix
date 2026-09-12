@@ -96,6 +96,23 @@ in
         # Used by downstream consumer modules, start of a lib function for all this jazz
         lib.prefixChecks =
           prefix: checks: lib.mapAttrs' (name: value: lib.nameValuePair "${prefix}-${name}" value) checks;
+
+        # Gives every downstream consumer of this module a `nix run .#update`
+        # for free, matching the same parity app in flakelight-lean and
+        # flakelight-rust.
+        apps.update =
+          { pkgs, ... }:
+          {
+            type = "app";
+            program = "${
+              pkgs.writeShellApplication {
+                name = "update";
+                text = ''
+                  ${pkgs.nix}/bin/nix flake update
+                '';
+              }
+            }/bin/update";
+          };
       }
       (mkIf config.gitHooks.enable {
         perSystem = pkgs: {

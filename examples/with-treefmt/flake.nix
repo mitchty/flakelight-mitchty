@@ -3,11 +3,9 @@
 # Here to just make sure the flake works with flakelight-treefmt without issue.
 # Bit of an integration test/example.
 #
-# Note for ci reasons and to force downstream users to be explicit about their
-# own nix dependencies, there is no flake.lock file provided for the example
-# itself.
-#
-# You'll be updating the url anyway...
+# flake.lock is committed here, same as flakelight-rust/flakelight-lean: a
+# known-good pinned state that `nix run .#check-examples` validates as-is.
+# `nix run .#update-examples` is what bumps it, not the check itself.
 {
   description = "flakelight-mitchty and flakelight-treefmt example";
   outputs =

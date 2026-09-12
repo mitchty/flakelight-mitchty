@@ -33,13 +33,13 @@
           "aarch64-darwin"
         ];
 
-        # check examples is only here to be a git push check so examples can't
-        # fail to be pushed.
+        # ci is only here to be a git push check so examples can't fail to
+        # be pushed.
         gitHooks.hooks = lib.mkAfter {
-          check-examples = {
+          ci = {
             enable = true;
-            name = "check examples";
-            entry = "scripts/test-examples.sh";
+            name = "ci";
+            entry = "nix run .#ci --";
             pass_filenames = false;
             stages = [ "pre-push" ];
           };
@@ -58,23 +58,44 @@
 
         # Needs network so can't be in checks, ci needs to run this on top of
         # .#checks
-        # `nix run .#check-examples`
-        apps.check-examples =
+        # `nix run .#ci`
+        apps.ci =
           { pkgs, ... }:
           {
             type = "app";
             program = "${
               pkgs.writeShellApplication {
-                name = "check-examples";
+                name = "ci";
                 runtimeInputs = [
                   pkgs.nix
                   pkgs.git
                 ];
                 text = ''
-                  exec ${./scripts/test-examples.sh} "$@"
+                  exec ${./scripts/ci-examples.sh} "$@"
                 '';
               }
-            }/bin/check-examples";
+            }/bin/ci";
+          };
+
+        # Here for ci to update example nix deps to make sure everything
+        # still works. Obvs needs network.
+        # `nix run .#update-examples`
+        apps.update-examples =
+          { pkgs, ... }:
+          {
+            type = "app";
+            program = "${
+              pkgs.writeShellApplication {
+                name = "update-examples";
+                runtimeInputs = [
+                  pkgs.nix
+                  pkgs.git
+                ];
+                text = ''
+                  exec ${./scripts/update-examples.sh} "$@"
+                '';
+              }
+            }/bin/update-examples";
           };
       }
     );
