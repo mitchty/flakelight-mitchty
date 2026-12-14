@@ -1,4 +1,7 @@
 /result
 /result-*
+__pycache__
+.pytest_cache
+.ruff_cache
 .direnv
 .envrc.local

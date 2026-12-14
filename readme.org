@@ -40,6 +40,58 @@ Defaults to ~*/flake.lock~.
 
 Extend via ~lib.mkAfter~ from your own module/flake to add more excludes alongside these.
 
+** ~lib.nixosTest~: NixOS VM tests with traffic shaping
+
+Generic helpers/wrappers for NixOS VM tests, exported as ~lib.nixosTest~ and set
+by the module, so any flake importing it gets it. Generic, meant to be process
+agnostic.
+
+- ~mkTest pkgs { name; nodes; testScript; ... }~: ~pkgs.testers.runNixOSTest~ with
+  ~testlib.py~ helpers prepended to the ~testScript~ and including ~tc~ on each vm
+  node. Takes the same arguments as a normal ~runNixosTest~, ~defaults~ are merged
+  not replaced as per normal nix convention.
+- ~mkIntegrationChecks { pkgs; dir; args; include; }~: one flake check per
+  ~integration-NN-name.nix~ within ~dir~, displays as ~int-name~. ~include~ gets the
+  file name and can optionally gate a set of tests like stress tests that run
+  only in ci behind a flag predicate/boolean.
+- ~pythonHelpers~ / ~pythonSource~: python as text or as a path, for any test that
+  builds its own script.
+
+The python (~nixos-test/testlib.py~), all taking a ~machine~ as the first argument:
+
+| Function                                   | What it does                                                                                            |
+|--------------------------------------------+---------------------------------------------------------------------------------------------------------|
+| ~apply_netem(m, profile, iface, direction)~  | ~tc~ shaping or a name from ~NETEM_PROFILES~ or raw ~tc~ args, idempotent                                     |
+| ~clear_netem(m, iface, direction)~           | clear qdisc, safe to use if nothing was applied                                                         |
+| ~assert_shaping_active(m, iface, direction)~ | fail unless packets actually traversed the qdisc                                                        |
+| ~iface_bytes(m, iface)~, ~bytes_during(...)~   | device byte counters at a point in time, what the qdisc saw                                             |
+| ~node_ip~, ~wait_or_dump~, ~collect_dumps~       | ipv4 address of a node, includes the attach logs when it may time out                                   |
+| ~sigstop~, ~sigcont~                           | SIGSTOP/SIGCONT a unit process to simulate  a peer that stopped receiving, but appears as connection up |
+
+Qdisc profiles defined: ~lan~, ~wifi~, ~lte~, ~bad-cell~ kinda a bursty loss through
+~gemodel), ~satellite~, ~blackhole~. The numbers are spaget boxes at wall guesses,
+not measurements of a real network. Future me can figure out better.
+
+*** Which direction to shape for the VM's
+
+~tc netem~ only shapes a NIC's egress, so to shape an interface only impedes what it
+sends. To make a node a lossy side for data. Use ~"both"~ for a link that is bad both ways.
+
+Always validate that the shaping was in the network path! Run
+~assert_shaping_active~ after the workload to ensure you see packet traffic,
+otherwise a test that applies loss and passes without validating anything the
+network did passed through the qdisc is a liar. Always dot ye i's and t's!
+
+Ref: ~examples/nixos-test~
+
+*** Checks run on the python
+
+~nix flake check~ runs ~ruff~ and ~ty~ on ~testlib.py~, same as the nixos test driver ,
+and ~pytest~ on ~test_testlib.py~, which drives the functions with a fake mock test
+machine. The VM itself only builds on linux, the example's check is left out on
+darwin for now but I am pretty sure I can mock this to truly run on macos just
+gave up, ignore the liar comments in code for now.
+
 ** Flake Example
 
 You can call this flake directly if the defaults make sense to you too, or not I
@@ -119,28 +171,26 @@ that CI has something to run ~nix flake check~ against in case anything upstream
 ~examples/with-treefmt~ additionally imports ~flakelight-treefmt~, showing
 ~nixFormatting~ actually composing into ~treefmtConfig~ instead of no-opping.
 
+~examples/nixos-test~ uses ~lib.nixosTest~ to make one of three VMs a lossy one faking a bad network.
+
 *** CI/Testing
 
-Stole this from the rust repo, need to get another repo for common crap like this too...
+Stole this from my flakelight-rust repo, need to get another repo for common crap like this too...
 
-TODO: future mitch fix ^^^ and stop being a lazy chonk.
+TODO: future mitch fix ^^^ and stop being a lazy chonk. This might be the best spot for it methinks.
 
-~scripts/test-examples.sh~ runs ~nix flake check -L~ against every
-~examples/*/flake.nix~, always overriding their ~flakelight-mitchty~ input to
-this checkout (~path:$root~) and never writing a ~flake.lock~, so it exercises
-in-progress changes without leaving anything to commit or clean up.
+~scripts/ci-examples.sh~ runs every ~examples/*/flake.nix~ through two steps:
+- an evaluation of all systems with import from derivation disabled
+- then ~nix flake check -L~. Names given as args limit it to just those examples to build.
 
-#+begin_src sh
-scripts/test-examples.sh                # test everything against this checkout
-scripts/test-examples.sh basic          # just test one example
-scripts/test-examples.sh --latest       # test everything against latest upstream inputs
-#+end_src
-
-This needs network access (fetching flake inputs), so it can't live in
-~checks~, which build sandboxed. It's wired up as an app instead:
+This needs network access to fetching flake inputs iff not cached, so it can't
+live in ~checks~, which build sandboxed. It's wired up as an app instead:
 
 #+begin_src sh
-nix run .#check-examples                    # test everything against this checkout
-nix run .#check-examples -- basic           # just test one example
-nix run .#check-examples -- --latest        # test everything against latest upstream inputs
+nix run .#ci                      # check every example
+nix run .#ci -- basic             # just check one example
+nix run .#update-examples         # nix flake update in every example
 #+end_src
+
+The ~ci~ app is also a ~pre-push~ git hook for this repo. The VM check in
+~examples/nixos-test~ only evaluates on macos, it takes a linux box to build it.

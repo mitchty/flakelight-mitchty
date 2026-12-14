@@ -97,6 +97,10 @@ in
         lib.prefixChecks =
           prefix: checks: lib.mapAttrs' (name: value: lib.nameValuePair "${prefix}-${name}" value) checks;
 
+        # Generic NixOS VM test plumbing on linux with tc shaping, byte
+        # counters, etc... ref nixos-test/default.nix.
+        lib.nixosTest = import ./nixos-test { inherit lib; };
+
         # Gives every downstream consumer of this module a `nix run .#update`
         # for free, matching the same parity app in flakelight-lean and
         # flakelight-rust.

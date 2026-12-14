@@ -8,6 +8,11 @@
 # examples it just warns at the end to say: those don't exist thats a you
 # problem.
 #
+# Each example is first evaluated for every system with import from derivation
+# disabled, so that a new IFD can't sneak into the nix library. That also
+# evaluates the linux only nixos vm checks when run on macos, they just don't
+# get built there is all. Bit of a human tail on macos.
+#
 # Has to be in apps for sandboxing reasons, future mitch don't try getting this
 # to work in the sandbox... again. There be many dragons, this is just simpler
 # though it sadly doesn't work with nix flake check but whatever.
@@ -48,6 +53,12 @@ while IFS= read -r flake; do
   dir="examples/$example"
 
   printf "checking: %s\n" "$example"
+  if ! (cd "$dir" && nix flake check --no-build --all-systems --option allow-import-from-derivation false); then
+    printf "fatal: %s needs import from derivation to evaluate\n" "$example" >&2
+    failed="$failed $example"
+    continue
+  fi
+
   if (cd "$dir" && nix flake check -L); then
     printf "ok: %s\n" "$example" >&2
   else

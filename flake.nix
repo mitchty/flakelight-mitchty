@@ -54,6 +54,28 @@
 
         treefmtConfig = {
           programs.prettier.enable = true;
+          programs.ruff-format.enable = true;
+        };
+
+        # Python used for nixos-text/* behaves similar to the test driver and
+        # runs via a testScript. This is just to make the python more easily
+        # tested on its own outside of a nixos test expression. And make it work
+        # like pytest would in doing checks at runtime.
+        checks = {
+          python-ruff = pkgs: ''
+            export HOME=$TMPDIR
+            cd nixos-test
+            ${pkgs.ruff}/bin/ruff check .
+          '';
+          python-ty = pkgs: ''
+            export HOME=$TMPDIR
+            ${pkgs.ty}/bin/ty check nixos-test/testlib.py
+          '';
+          python-tests = pkgs: ''
+            export HOME=$TMPDIR
+            cd nixos-test
+            ${pkgs.python3.withPackages (p: [ p.pytest ])}/bin/python -m pytest -q -p no:cacheprovider
+          '';
         };
 
         # Needs network so can't be in checks, ci needs to run this on top of
