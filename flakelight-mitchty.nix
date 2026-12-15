@@ -22,6 +22,15 @@ let
       inherit src;
       hooks = config.gitHooks.hooks;
     };
+
+  # `updateExtra` entries are just inline shell that will be used for calling
+  # update apps to share a unified update app script.
+  mergeUpdateExtras =
+    pkgs: step:
+    if lib.isString step then
+      "${step}\n"
+    else
+      "${lib.getExe (if lib.isFunction step then step { inherit pkgs; } else step)}\n";
 in
 {
   options = {
@@ -67,7 +76,26 @@ in
         Default exclude patterns for `treefmtConfig.settings.global.excludes`
         when `nixFormatting.enable` is true.
 
-        Downstream consumers can extend via `lib.mkAfter` to add their own excludes alongside all of the excludes set here.
+        Downstream consumers can extend via `lib.mkAfter` to add their own
+        excludes alongside all of the excludes set here.
+      '';
+    };
+
+    # Extra bits to add for use by the update app script. Here so each of my
+    # flakelight-blah modules and consumer flakes can add steps to update
+    # without anything defining `apps.update` twice and conflicting and dealing
+    # with option overrides.
+    updateExtra = mkOption {
+      type = types.listOf (
+        types.either types.str (types.either types.package (types.functionTo types.package))
+      );
+      default = [ ];
+      description = ''
+        Extra shell steps for `nix run .#update`, run in merge order after this
+        modules own steps.
+
+        A string here is inlined as shell and must pass shellcheck, since the
+        merged script is checked as a whole.
       '';
     };
   };
@@ -101,9 +129,11 @@ in
         # counters, etc... ref nixos-test/default.nix.
         lib.nixosTest = import ./nixos-test { inherit lib; };
 
-        # Gives every downstream consumer of this module a `nix run .#update`
-        # for free, matching the same parity app in flakelight-lean and
-        # flakelight-rust.
+        # `nix run .#update` for all consumers of this module for the update app
+        # used underneath. Defined only here so mostly flakelight-rust and other
+        # users of it (or this) can add update steps but not conflict with their
+        # update apps between each other if you import this and say the rust and
+        # then want your own stuff in update too. IT COMES IN HANDY OK.
         apps.update =
           { pkgs, ... }:
           {
@@ -113,6 +143,7 @@ in
                 name = "update";
                 text = ''
                   ${pkgs.nix}/bin/nix flake update
+                  ${lib.concatMapStrings (mergeUpdateExtras pkgs) config.updateExtra}
                 '';
               }
             }/bin/update";
